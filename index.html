@@ -198,6 +198,35 @@
     }
     .sidebar-bottom { margin-top: auto; padding-top: 18px; border-top: 1px solid rgba(98, 59, 105, 0.08); display: flex; flex-direction: column; gap: 12px; }
     .settings-block { display: flex; flex-direction: column; gap: 10px; }
+    .memory-card {
+      padding: 14px;
+      border-radius: 18px;
+      background: rgba(255,255,255,0.62);
+      border: 1px solid rgba(109, 88, 255, 0.12);
+      box-shadow: 0 8px 14px rgba(117, 63, 101, 0.04);
+    }
+    .memory-card strong {
+      display: block;
+      margin-bottom: 8px;
+    }
+    .memory-card p {
+      margin: 4px 0;
+      color: var(--muted);
+      font-size: 0.93rem;
+    }
+    .library-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      margin-top: 10px;
+    }
+    .library-item {
+      text-align: left;
+      padding: 10px 12px;
+      border-radius: 14px;
+      background: rgba(255,255,255,0.72);
+      border: 1px solid rgba(109, 88, 255, 0.12);
+    }
     .main-panel {
       display: grid; grid-template-rows: auto auto 1fr auto; min-height: 0; overflow: hidden; border-radius: calc(var(--radius-xl) + 2px);
       position: relative;
@@ -410,6 +439,37 @@
             <textarea id="system-prompt" class="field" rows="4" placeholder="Tell Piglet how to behave"></textarea>
           </div>
 
+          <div>
+            <label class="field-label" for="demo-tone">Built-in tone</label>
+            <select id="demo-tone" class="field">
+              <option value="clear">Clear</option>
+              <option value="formal">Formal</option>
+              <option value="friendly">Friendly</option>
+              <option value="concise">Concise</option>
+            </select>
+          </div>
+
+          <div>
+            <label class="field-label" for="demo-format">Built-in format</label>
+            <select id="demo-format" class="field">
+              <option value="balanced">Balanced paragraphs</option>
+              <option value="bullets">Bullet points</option>
+            </select>
+          </div>
+
+          <div class="memory-card">
+            <strong>Built-in memory</strong>
+            <p id="memory-tone">Tone: Clear</p>
+            <p id="memory-format">Format: Balanced paragraphs</p>
+            <button id="reset-memory-btn" class="secondary-btn" type="button">Reset built-in memory</button>
+          </div>
+
+          <div class="memory-card">
+            <strong>Prompt library</strong>
+            <p>Tap a starter and Piglet will drop it into the composer for you.</p>
+            <div id="prompt-library" class="library-list"></div>
+          </div>
+
           <div class="actions-row">
             <button id="save-settings-btn" class="save-btn" type="button">Save API settings</button>
             <button id="test-connection-btn" class="secondary-btn" type="button">Test connection</button>
@@ -426,6 +486,7 @@
           <p id="chat-subheading" class="meta">Piglet remembers your chats in this browser.</p>
         </div>
         <div class="header-actions">
+          <button id="help-btn" class="secondary-btn" type="button">Help</button>
           <button id="compare-branch-btn" class="secondary-btn" type="button">Compare branch</button>
           <button id="rename-chat-btn" class="secondary-btn" type="button">Rename</button>
           <button id="delete-chat-btn" class="secondary-btn" type="button">Delete</button>
@@ -517,6 +578,18 @@
     </div>
   </div>
 
+  <div id="help-modal" class="modal">
+    <div class="modal-card">
+      <h3>Piglet guide</h3>
+      <p>Piglet works in two ways. Built-in Piglet answers right away offline, while Live API lets you connect your own OpenAI-compatible endpoint for stronger real model responses.</p>
+      <p>You can create many chats, pin important ones, branch a conversation, compare branches, upload files, and search your chat history from the sidebar.</p>
+      <p>For the best built-in results, paste the actual text, code, or table you want help with. Piglet can summarize long notes, review code patterns, and keep your saved tone and format preferences in mind.</p>
+      <div class="modal-actions">
+        <button id="close-help-btn" class="primary-btn" type="button">Close</button>
+      </div>
+    </div>
+  </div>
+
   <script>
     const STORAGE_KEY = "piglet-state-v2";
     const defaultEndpoint = "https://api.openai.com/v1/chat/completions";
@@ -529,6 +602,14 @@
       "Write a professional email asking for an internship",
       "Explain black holes like I am 12",
       "Plan a healthy weekly routine for me"
+    ];
+    const promptLibrary = [
+      "Summarize this text and give me the top 5 takeaways.",
+      "Rewrite this in a more professional and polished tone.",
+      "Turn this into bullet points I can study quickly.",
+      "Review this HTML, CSS, or JavaScript and tell me what might be wrong.",
+      "Create a step-by-step plan I can follow this week.",
+      "Compare these options and recommend the strongest one."
     ];
 
     const state = loadState();
@@ -567,9 +648,16 @@
       apiEndpoint: document.getElementById("api-endpoint"),
       modelName: document.getElementById("model-name"),
       systemPrompt: document.getElementById("system-prompt"),
+      demoTone: document.getElementById("demo-tone"),
+      demoFormat: document.getElementById("demo-format"),
+      memoryTone: document.getElementById("memory-tone"),
+      memoryFormat: document.getElementById("memory-format"),
+      promptLibrary: document.getElementById("prompt-library"),
+      resetMemoryBtn: document.getElementById("reset-memory-btn"),
       saveSettingsBtn: document.getElementById("save-settings-btn"),
       testConnectionBtn: document.getElementById("test-connection-btn"),
       statusLine: document.getElementById("status-line"),
+      helpBtn: document.getElementById("help-btn"),
       welcomeModal: document.getElementById("welcome-modal"),
       userNameInput: document.getElementById("user-name-input"),
       saveNameBtn: document.getElementById("save-name-btn"),
@@ -584,7 +672,9 @@
       confirmEditBtn: document.getElementById("confirm-edit-btn"),
       compareModal: document.getElementById("compare-modal"),
       compareGrid: document.getElementById("compare-grid"),
-      closeCompareBtn: document.getElementById("close-compare-btn")
+      closeCompareBtn: document.getElementById("close-compare-btn"),
+      helpModal: document.getElementById("help-modal"),
+      closeHelpBtn: document.getElementById("close-help-btn")
     };
 
     initialize();
@@ -595,6 +685,7 @@
       renderSettings();
       ensureChat();
       renderSuggestions();
+      renderPromptLibrary();
       renderChats();
       renderMessages();
       autoResizeTextarea(els.promptInput);
@@ -617,7 +708,11 @@
           apiKey: "",
           endpoint: defaultEndpoint,
           model: defaultModel,
-          systemPrompt: defaultSystemPrompt
+          systemPrompt: defaultSystemPrompt,
+          demoProfile: {
+            tone: "clear",
+            format: "balanced"
+          }
         },
         chats: []
       };
@@ -640,7 +735,11 @@
             apiKey: parsed.settings?.apiKey || "",
             endpoint: parsed.settings?.endpoint || defaultEndpoint,
             model: parsed.settings?.model || defaultModel,
-            systemPrompt: parsed.settings?.systemPrompt || defaultSystemPrompt
+            systemPrompt: parsed.settings?.systemPrompt || defaultSystemPrompt,
+            demoProfile: {
+              tone: typeof parsed.settings?.demoProfile?.tone === "string" ? parsed.settings.demoProfile.tone : "clear",
+              format: typeof parsed.settings?.demoProfile?.format === "string" ? parsed.settings.demoProfile.format : "balanced"
+            }
           },
           chats: Array.isArray(parsed.chats) ? parsed.chats : []
         };
@@ -659,12 +758,18 @@
       if (!state.settings.endpoint) state.settings.endpoint = defaultEndpoint;
       if (!state.settings.model) state.settings.model = defaultModel;
       if (!state.settings.systemPrompt) state.settings.systemPrompt = defaultSystemPrompt;
+      if (!state.settings.demoProfile) {
+        state.settings.demoProfile = { tone: "clear", format: "balanced" };
+      }
     }
 
     function bindEvents() {
       els.newChatBtn.addEventListener("click", createChat);
       els.saveSettingsBtn.addEventListener("click", saveSettings);
       els.testConnectionBtn.addEventListener("click", testConnection);
+      els.resetMemoryBtn.addEventListener("click", resetDemoMemory);
+      els.helpBtn.addEventListener("click", () => openModal(els.helpModal));
+      els.closeHelpBtn.addEventListener("click", () => closeModal(els.helpModal));
       els.saveNameBtn.addEventListener("click", saveName);
       els.confirmRenameBtn.addEventListener("click", renameActiveChat);
       els.cancelRenameBtn.addEventListener("click", () => closeModal(els.renameModal));
@@ -843,17 +948,41 @@
       });
     }
 
+    function renderPromptLibrary() {
+      els.promptLibrary.innerHTML = "";
+      promptLibrary.forEach(prompt => {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "library-item";
+        button.textContent = prompt;
+        button.addEventListener("click", () => {
+          els.promptInput.value = prompt;
+          autoResizeTextarea(els.promptInput);
+          els.promptInput.focus();
+          setStatus("Prompt added to the composer.");
+        });
+        els.promptLibrary.appendChild(button);
+      });
+    }
+
     function renderSettings() {
       els.assistantMode.value = state.settings.mode || "demo";
       els.apiKey.value = state.settings.apiKey;
       els.apiEndpoint.value = state.settings.endpoint;
       els.modelName.value = state.settings.model;
       els.systemPrompt.value = state.settings.systemPrompt;
+      els.demoTone.value = state.settings.demoProfile?.tone || "clear";
+      els.demoFormat.value = state.settings.demoProfile?.format || "balanced";
       const usingApi = els.assistantMode.value === "api";
       els.apiKey.disabled = !usingApi;
       els.apiEndpoint.disabled = !usingApi;
       els.modelName.disabled = !usingApi;
       els.testConnectionBtn.disabled = !usingApi;
+      els.demoTone.disabled = usingApi;
+      els.demoFormat.disabled = usingApi;
+      els.resetMemoryBtn.disabled = usingApi;
+      els.memoryTone.textContent = `Tone: ${labelizeDemoTone(state.settings.demoProfile?.tone || "clear")}`;
+      els.memoryFormat.textContent = `Format: ${labelizeDemoFormat(state.settings.demoProfile?.format || "balanced")}`;
     }
 
     function renderMessages() {
@@ -987,7 +1116,27 @@
       state.settings.endpoint = els.apiEndpoint.value.trim() || defaultEndpoint;
       state.settings.model = els.modelName.value.trim() || defaultModel;
       state.settings.systemPrompt = els.systemPrompt.value.trim() || defaultSystemPrompt;
+      state.settings.demoProfile.tone = els.demoTone.value || "clear";
+      state.settings.demoProfile.format = els.demoFormat.value || "balanced";
       renderSettings();
+    }
+
+    function resetDemoMemory() {
+      state.settings.demoProfile = { tone: "clear", format: "balanced" };
+      saveState();
+      renderSettings();
+      setStatus("Built-in Piglet memory reset.");
+    }
+
+    function labelizeDemoTone(value) {
+      if (value === "formal") return "Formal";
+      if (value === "friendly") return "Friendly";
+      if (value === "concise") return "Concise";
+      return "Clear";
+    }
+
+    function labelizeDemoFormat(value) {
+      return value === "bullets" ? "Bullet points" : "Balanced paragraphs";
     }
 
     async function testConnection() {
@@ -1245,6 +1394,10 @@
       safe.settings.endpoint = typeof parsed.settings?.endpoint === "string" ? parsed.settings.endpoint : defaultEndpoint;
       safe.settings.model = typeof parsed.settings?.model === "string" ? parsed.settings.model : defaultModel;
       safe.settings.systemPrompt = typeof parsed.settings?.systemPrompt === "string" ? parsed.settings.systemPrompt : defaultSystemPrompt;
+      safe.settings.demoProfile = {
+        tone: typeof parsed.settings?.demoProfile?.tone === "string" ? parsed.settings.demoProfile.tone : "clear",
+        format: typeof parsed.settings?.demoProfile?.format === "string" ? parsed.settings.demoProfile.format : "balanced"
+      };
       safe.chats = Array.isArray(parsed.chats) ? parsed.chats.map(chat => ({
         id: typeof chat.id === "string" ? chat.id : crypto.randomUUID(),
         title: typeof chat.title === "string" ? chat.title : "Imported chat",
@@ -1425,6 +1578,9 @@
       }
       if (state.pendingAttachment) {
         prompt = `${prompt}\n\nReferenced file: ${state.pendingAttachment.name}`;
+      }
+      if (state.settings.mode !== "api") {
+        updateDemoProfileFromPrompt(prompt);
       }
       chat.messages.push({ id: crypto.randomUUID(), role: "user", content: prompt });
       if (chat.title === "New chat" || /^Chat \d+$/.test(chat.title)) {
@@ -1622,6 +1778,8 @@
       const userName = state.userName || "friend";
       const lower = cleanPrompt.toLowerCase();
       const priorTurns = messages.filter(message => message.role !== "system").length;
+      const profile = state.settings.demoProfile || { tone: "clear", format: "balanced" };
+      const previousUserMessage = findPreviousUserMessage(messages, cleanPrompt);
 
       if (!cleanPrompt) {
         return `Hi ${userName}. Ask me anything and I will do my best to help.\n\nYou can ask for explanations, writing help, coding help, planning, summaries, brainstorming, or step-by-step guidance.`;
@@ -1632,7 +1790,7 @@
       }
 
       if (looksLikeSummaryRequest(lower)) {
-        return buildSummaryReply(cleanPrompt);
+        return buildSummaryReply(cleanPrompt, profile);
       }
 
       if (looksLikeExplanationRequest(lower)) {
@@ -1648,7 +1806,7 @@
       }
 
       if (looksLikeWritingRequest(lower)) {
-        return buildWritingReply(cleanPrompt);
+        return buildWritingReply(cleanPrompt, profile);
       }
 
       if (looksLikeComparisonRequest(lower)) {
@@ -1656,14 +1814,18 @@
       }
 
       if (looksLikeCodingRequest(lower)) {
-        return buildCodingReply(cleanPrompt);
+        return buildCodingReply(cleanPrompt, profile);
       }
 
       if (looksLikeMathOrLogicRequest(lower)) {
         return buildReasoningReply(cleanPrompt);
       }
 
-      return buildGeneralReply(cleanPrompt, userName, priorTurns);
+      if (isFollowUpPrompt(cleanPrompt) && previousUserMessage) {
+        return buildFollowUpReply(cleanPrompt, previousUserMessage, profile);
+      }
+
+      return buildGeneralReply(cleanPrompt, userName, priorTurns, profile);
     }
 
     function looksLikeGreeting(lower) {
@@ -1702,7 +1864,30 @@
       return /\b(calculate|solve|equation|logic|math|probability)\b/.test(lower);
     }
 
-    function buildSummaryReply(prompt) {
+    function isFollowUpPrompt(prompt) {
+      return prompt.length < 80 && /\b(and|also|more|shorter|longer|why|how|what about|expand|continue|rewrite|try again|another)\b/i.test(prompt);
+    }
+
+    function buildSummaryReply(prompt, profile) {
+      const sourceText = extractQuotedBody(prompt);
+      const sentences = splitIntoSentences(sourceText);
+      const opening = profile.format === "bullets" ? "Key takeaways:" : "Short summary:";
+
+      if (looksLikeCsvText(sourceText)) {
+        return summarizeCsvText(sourceText, profile);
+      }
+
+      if (sourceText.length > 700) {
+        const chunks = chunkText(sourceText, 420);
+        const summaries = chunks.map((chunk, index) => summarizeChunk(chunk, index + 1));
+        return `${opening}\n${profile.format === "bullets" ? summaries.map(summary => `- ${summary}`).join("\n") : summaries.join(" ")}\n\nMain point:\n${extractMainIdea(sourceText)}\n\nIf you want, I can also turn this into study notes, a shorter summary, or simpler language.`;
+      }
+
+      if (sourceText.length > 220) {
+        const keySentences = sentences.slice(0, Math.min(4, sentences.length));
+        return `${opening}\n${profile.format === "bullets" ? keySentences.map(sentence => `- ${sentence}`).join("\n") : keySentences.join(" ")}\n\nMain point:\n${extractMainIdea(sourceText)}\n\nIf you want, I can also turn it into a one-line summary, study notes, or simpler language.`;
+      }
+
       return `Here is a clean summary approach.\n\nMain idea:\nThe text is usually trying to communicate a core point, a few supporting details, and a conclusion or implication.\n\nShort summary:\n${toSentenceCase(extractCoreTopic(prompt))} is the main subject, and the most useful summary should keep only the essential points, remove repetition, and preserve the meaning.\n\nIf you paste the actual text, I can turn it into:\n- a one-line summary\n- a short paragraph summary\n- bullet points with key takeaways`;
     }
 
@@ -1726,15 +1911,27 @@
       return `Here are some useful directions to explore for ${extractCoreTopic(prompt)}.\n\n- ${seeds.join("\n- ")}\n\nThe best next move is to choose one direction based on who it is for, why it is different, and how quickly you can test it.`;
     }
 
-    function buildWritingReply(prompt) {
-      return `Absolutely. Here is a strong writing approach.\n\nStart with the goal, keep the tone consistent, and make the wording direct and natural.\n\nDraft framework:\n1. Open clearly.\n2. Say the important point early.\n3. Add only the supporting details that matter.\n4. End with a specific next step or closing line.\n\nIf you want, I can rewrite your request in one of these tones:\n- professional\n- friendly\n- confident\n- concise\n- persuasive`;
+    function buildWritingReply(prompt, profile) {
+      const tone = profile.tone === "formal" ? "professional" : profile.tone === "concise" ? "concise" : "natural";
+      return `Absolutely. Here is a stronger writing approach.\n\nRecommended tone:\n${tone}\n\nDraft framework:\n1. Open clearly.\n2. Say the important point early.\n3. Add only the supporting details that matter.\n4. End with a specific next step or closing line.\n\nStarter draft:\n${buildDraftTemplate(prompt, tone)}\n\nIf you want, I can rewrite it again in a more professional, friendly, stronger, shorter, or more persuasive style.`;
     }
 
     function buildComparisonReply(prompt) {
       return `Here is a useful comparison structure.\n\nCompare them across:\n- purpose\n- strengths\n- weaknesses\n- ease of use\n- best use case\n\nThe right choice usually depends less on which option is "better" overall and more on what you need most right now. If you tell me the two things you want compared, I can give you a sharper side-by-side answer.`;
     }
 
-    function buildCodingReply(prompt) {
+    function buildCodingReply(prompt, profile) {
+      const codeBlock = extractCodeBlock(prompt);
+      const responseStyle = profile.format === "bullets" ? "bullet" : "balanced";
+
+      if (codeBlock) {
+        const frontendHints = analyzeFrontendCode(codeBlock, prompt, responseStyle);
+        const frontendBlock = frontendHints
+          ? `\n\nFrontend-specific checks:\n${frontendHints}`
+          : "";
+        return `Here is a local code-focused review.\n\nWhat I notice:\n${analyzeCodeBlock(codeBlock, responseStyle)}${frontendBlock}\n\nNext best move:\n- confirm the expected output\n- test the smallest failing case\n- isolate whether the issue is syntax, state, or data flow\n\nIf you want, paste the error message too and I can narrow the diagnosis further.`;
+      }
+
       return `Here is how I would approach this coding problem.\n\n1. Restate the expected behavior.\n2. Identify the smallest reproducible version.\n3. Check inputs, state changes, and output.\n4. Fix the root cause, then retest the exact failing path.\n\nPractical debugging checklist:\n- What should happen?\n- What is happening instead?\n- Where does the data change?\n- Is the error from logic, timing, or missing configuration?\n\nIf you paste the code or the error message, I can help you narrow it down and suggest a concrete fix.`;
     }
 
@@ -1742,17 +1939,199 @@
       return `Here is the best way to solve this.\n\nFirst identify what is given, then what must be found, then connect them with the right rule or formula.\n\nA strong problem-solving pattern is:\n- list the known information\n- define the unknown\n- solve step by step\n- check whether the result makes sense\n\nIf you send the exact numbers or expression, I can work it out clearly.`;
     }
 
-    function buildGeneralReply(prompt, userName, priorTurns) {
+    function buildFollowUpReply(prompt, previousUserMessage, profile) {
+      const style = profile.format === "bullets"
+        ? `I am treating this as a follow-up to:\n- ${truncate(previousUserMessage, 120)}`
+        : `I am treating this as a follow-up to: ${truncate(previousUserMessage, 120)}`;
+
+      return `${style}\n\nHere is the best next move:\n${profile.format === "bullets" ? "- refine the previous answer in the direction you just asked\n- keep the same core goal\n- add only the new detail or change you want" : "Refine the previous answer in the direction you just asked, keep the same core goal, and add only the new detail or change you want."}\n\nIf you want, send the exact version you want next, such as "make it shorter," "make it more professional," or "add examples."`;
+    }
+
+    function buildGeneralReply(prompt, userName, priorTurns, profile) {
       const continuity = priorTurns > 4
         ? `I am also keeping the flow of this conversation in mind so the next step should build on what we already discussed.`
         : `The most useful next step is to make the goal a little more specific so the answer can be sharper.`;
+      const formatBlock = profile.format === "bullets"
+        ? `My practical take:\n- focus on the outcome you want first\n- remove anything unnecessary or distracting\n- choose the simplest next action that creates progress`
+        : `My practical take:\nFocus on the outcome you want first, remove anything unnecessary or distracting, and choose the simplest next action that creates progress.`;
 
-      return `Here is my best helpful answer, ${userName}.\n\n${toSentenceCase(extractCoreTopic(prompt))} sounds like the main thing you want help with.\n\nMy practical take:\n- focus on the outcome you want first\n- remove anything unnecessary or distracting\n- choose the simplest next action that creates progress\n\n${continuity}\n\nIf you want, I can turn this into a better answer in one of these forms:\n- a direct answer\n- a step-by-step guide\n- a polished draft\n- a detailed explanation`;
+      return `Here is my best helpful answer, ${userName}.\n\n${toSentenceCase(extractCoreTopic(prompt))} sounds like the main thing you want help with.\n\n${formatBlock}\n\n${continuity}\n\nIf you want, I can turn this into a better answer in one of these forms:\n- a direct answer\n- a step-by-step guide\n- a polished draft\n- a detailed explanation`;
+    }
+
+    function updateDemoProfileFromPrompt(prompt) {
+      const lower = prompt.toLowerCase();
+      if (/\b(formal|professional)\b/.test(lower)) {
+        state.settings.demoProfile.tone = "formal";
+      } else if (/\b(friendly|casual|warm)\b/.test(lower)) {
+        state.settings.demoProfile.tone = "friendly";
+      } else if (/\b(concise|short|brief)\b/.test(lower)) {
+        state.settings.demoProfile.tone = "concise";
+      }
+
+      if (/\b(bullets|bullet points|list)\b/.test(lower)) {
+        state.settings.demoProfile.format = "bullets";
+      } else if (/\b(paragraph|paragraphs)\b/.test(lower)) {
+        state.settings.demoProfile.format = "balanced";
+      }
+    }
+
+    function extractQuotedBody(prompt) {
+      const parts = prompt.split(/\n\s*\n/);
+      return parts.length > 1 ? parts.slice(1).join(" ").trim() : prompt;
+    }
+
+    function splitIntoSentences(text) {
+      return text
+        .replace(/\s+/g, " ")
+        .split(/(?<=[.!?])\s+/)
+        .map(part => part.trim())
+        .filter(Boolean);
+    }
+
+    function chunkText(text, maxLength) {
+      const sentences = splitIntoSentences(text);
+      const chunks = [];
+      let current = "";
+
+      sentences.forEach(sentence => {
+        const candidate = current ? `${current} ${sentence}` : sentence;
+        if (candidate.length > maxLength && current) {
+          chunks.push(current);
+          current = sentence;
+        } else {
+          current = candidate;
+        }
+      });
+
+      if (current) {
+        chunks.push(current);
+      }
+
+      return chunks.length ? chunks : [truncate(text, maxLength)];
+    }
+
+    function summarizeChunk(chunk, index) {
+      const sentences = splitIntoSentences(chunk).slice(0, 2);
+      const compact = sentences.join(" ");
+      return `Part ${index}: ${truncate(compact || chunk, 180)}`;
+    }
+
+    function extractMainIdea(text) {
+      const sentences = splitIntoSentences(text);
+      return truncate(sentences[0] || text, 180);
+    }
+
+    function buildDraftTemplate(prompt, tone) {
+      const subject = extractCoreTopic(prompt);
+      if (tone === "professional") {
+        return `Hello,\n\nI am reaching out regarding ${subject}. I wanted to share the main point clearly and keep this straightforward.\n\nPlease let me know your thoughts.\n\nBest regards,`;
+      }
+      if (tone === "concise") {
+        return `Hi,\n\nQuick note about ${subject}. Here is the main point as clearly as possible.\n\nThanks,`;
+      }
+      return `Hi,\n\nI wanted to write about ${subject}. Here is the main point in a clear and natural way.\n\nLet me know what you think.`;
+    }
+
+    function extractCodeBlock(prompt) {
+      const fenced = prompt.match(/```[\s\S]*?```/);
+      if (fenced) {
+        return fenced[0].replace(/```[a-z]*\n?/i, "").replace(/```$/, "").trim();
+      }
+      return prompt.includes("function") || prompt.includes("{") ? prompt : "";
+    }
+
+    function analyzeCodeBlock(code, responseStyle) {
+      const findings = [];
+      if (/console\.log\(/.test(code)) findings.push("There are debug logs present, which can help trace state and flow.");
+      if (/if\s*\([^)]+\)\s*{?/.test(code)) findings.push("Conditional logic is present, so edge cases and branch coverage matter.");
+      if (/await\s+/.test(code) || /fetch\(/.test(code)) findings.push("Async behavior is involved, so timing and error handling are worth checking.");
+      if (/addEventListener|onclick|onsubmit/.test(code)) findings.push("This looks event-driven, so confirm the handler is actually firing.");
+      if (/=\s*undefined|null/.test(code)) findings.push("There may be nullable values, so guard checks could be important.");
+      if (/document\.querySelector|getElementById/.test(code)) findings.push("DOM lookups are present, so confirm the selector actually matches and the element exists before use.");
+      if (/return\s*;/.test(code) || /=>\s*{[\s\S]*}/.test(code) && !/return\b/.test(code)) findings.push("A missing or empty return path could be affecting the final output.");
+      if (/setTimeout|setInterval|requestAnimationFrame/.test(code)) findings.push("Timed behavior is involved, so sequence and cleanup matter.");
+      if (/map\(|filter\(|reduce\(/.test(code)) findings.push("Array transformations are involved, so inspect the input shape and the returned values carefully.");
+      if (/try\s*{[\s\S]*}\s*catch/.test(code)) findings.push("There is explicit error handling, so check whether errors are being swallowed without enough detail.");
+      findings.push(...analyzeFrontendCode(code, code, "array"));
+      if (!findings.length) findings.push("Start by checking syntax, expected inputs, and the exact output path.");
+
+      return responseStyle === "bullet"
+        ? findings.map(item => `- ${item}`).join("\n")
+        : findings.join(" ");
+    }
+
+    function looksLikeCsvText(text) {
+      if (!text || text.length < 12) return false;
+      const lines = text.split(/\n+/).map(line => line.trim()).filter(Boolean);
+      if (lines.length < 2) return false;
+      const hasTabs = lines.some(line => line.includes("\t"));
+      const commaCounts = lines.slice(0, Math.min(lines.length, 6)).map(line => (line.match(/,/g) || []).length);
+      const consistentCommas = commaCounts.length >= 2 && commaCounts.every(count => count > 0) && new Set(commaCounts).size <= 2;
+      return hasTabs || consistentCommas;
+    }
+
+    function summarizeCsvText(text, profile) {
+      const lines = text.split(/\n+/).map(line => line.trim()).filter(Boolean);
+      const delimiter = lines.some(line => line.includes("\t")) ? "\t" : ",";
+      const rows = lines.map(line => line.split(delimiter).map(cell => cell.trim().replace(/^"|"$/g, "")));
+      const headers = rows[0] || [];
+      const dataRows = rows.slice(1);
+      const sampleRows = dataRows.slice(0, Math.min(3, dataRows.length));
+      const formattedSamples = sampleRows.map(row => headers.map((header, index) => `${header || `Column ${index + 1}`}: ${row[index] || "-"}`).join("; "));
+
+      if (profile.format === "bullets") {
+        return `Dataset snapshot:\n- Columns: ${headers.join(", ") || "No clear headers detected"}\n- Rows: ${dataRows.length}\n- Likely focus: ${headers.slice(0, 3).join(", ") || "structured values"}\n- Sample: ${formattedSamples[0] || "No sample rows available"}\n- Sample: ${formattedSamples[1] || "Only one data row was found"}\n\nIf you want, I can also pull trends, group values, or turn this into a cleaner report.`;
+      }
+
+      return `Here is the dataset at a glance.\n\nColumns:\n${headers.join(", ") || "No clear headers detected"}\n\nRows:\n${dataRows.length}\n\nRepresentative entries:\n${formattedSamples.join("\n") || "No sample rows available."}\n\nIf you want, I can also pull trends, spot outliers, or rewrite this as a cleaner report.`;
+    }
+
+    function analyzeFrontendCode(code, prompt, responseStyle) {
+      const findings = [];
+      const combined = `${prompt}\n${code}`.toLowerCase();
+      const isHtml = /<html|<div|<button|<form|<input|<script|<style/.test(code);
+      const isCss = /[{][^}]*:[^}]*[}]|@media|display\s*:|position\s*:|flex|grid/.test(code);
+      const isJs = /function\s|\bconst\b|\blet\b|=>|addEventListener|document\./.test(code);
+
+      if (isHtml || combined.includes("html")) {
+        if (/id=/.test(code) && /queryselector\(|getelementbyid/.test(combined)) findings.push("If the UI is not reacting, check that your HTML `id` or class names match the selectors used in JavaScript exactly.");
+        if (/<form/i.test(code) && !/type\s*=\s*["']button["']/.test(code) && /<button/i.test(code)) findings.push("Inside forms, buttons default to submit, so unexpected refreshes can come from a button missing `type=\"button\"`.");
+        if (/<label/i.test(code) && !/for=/.test(code)) findings.push("Form labels without matching `for` attributes can make the interface feel broken or disconnected.");
+      }
+
+      if (isCss || combined.includes("css")) {
+        if (/width\s*:\s*\d+(?!px|%|rem|em|vw|vh)/i.test(code) || /height\s*:\s*\d+(?!px|%|rem|em|vw|vh)/i.test(code)) findings.push("Some CSS sizes may be missing units, which can make the rule invalid.");
+        if (/overflow\s*:\s*hidden/i.test(code)) findings.push("`overflow: hidden` can clip content or hide layout bugs, so check whether something is being cut off.");
+        if (/\.[\w-]+/.test(code) && /#[\w-]+/.test(code)) findings.push("You may be mixing class and id selectors, so make sure the CSS selector type matches the actual markup.");
+      }
+
+      if (isJs || combined.includes("javascript") || combined.includes("js ")) {
+        if (/addEventListener\s*\(\s*["']click["']/.test(code) && !/preventDefault\s*\(/.test(code) && /<form/i.test(prompt)) findings.push("If this is tied to a form interaction, you may need `event.preventDefault()` to stop a submit refresh.");
+        if (/querySelector|getElementById/.test(code) && !/DOMContentLoaded|defer/.test(code)) findings.push("If selectors return `null`, the script may be running before the DOM is ready.");
+        if (/innerHTML/.test(code)) findings.push("Heavy `innerHTML` updates can wipe event listeners, so check whether UI actions stop working after a re-render.");
+      }
+
+      const uniqueFindings = [...new Set(findings)];
+      if (responseStyle === "array") return uniqueFindings;
+      return responseStyle === "bullet"
+        ? uniqueFindings.map(item => `- ${item}`).join("\n")
+        : uniqueFindings.join(" ");
     }
 
     function extractCoreTopic(prompt) {
       const compact = prompt.replace(/\s+/g, " ").trim();
       return truncate(compact, 140);
+    }
+
+    function findPreviousUserMessage(messages, currentPrompt) {
+      const userMessages = messages.filter(message => message.role === "user");
+      for (let i = userMessages.length - 1; i >= 0; i -= 1) {
+        const content = userMessages[i].content?.trim();
+        if (content && content !== currentPrompt) {
+          return content;
+        }
+      }
+      return "";
     }
 
     function toSentenceCase(text) {
