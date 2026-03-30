@@ -383,6 +383,14 @@
 
         <div class="settings-block">
           <div>
+            <label class="field-label" for="assistant-mode">Mode</label>
+            <select id="assistant-mode" class="field">
+              <option value="demo">Built-in Piglet</option>
+              <option value="api">Live API</option>
+            </select>
+          </div>
+
+          <div>
             <label class="field-label" for="api-key">API key</label>
             <input id="api-key" class="field" type="password" placeholder="Paste your API key">
           </div>
@@ -402,7 +410,10 @@
             <textarea id="system-prompt" class="field" rows="4" placeholder="Tell Piglet how to behave"></textarea>
           </div>
 
-          <button id="save-settings-btn" class="save-btn" type="button">Save API settings</button>
+          <div class="actions-row">
+            <button id="save-settings-btn" class="save-btn" type="button">Save API settings</button>
+            <button id="test-connection-btn" class="secondary-btn" type="button">Test connection</button>
+          </div>
           <p id="status-line" class="status-line">Piglet is ready when you are.</p>
         </div>
       </div>
@@ -510,7 +521,7 @@
     const STORAGE_KEY = "piglet-state-v2";
     const defaultEndpoint = "https://api.openai.com/v1/chat/completions";
     const defaultModel = "gpt-4o-mini";
-    const defaultSystemPrompt = "You are Piglet, a warm, capable AI assistant and search companion. Answer any kind of input meaningfully, clearly, and helpfully. If the user is vague, make a best effort to infer intent and offer useful next steps.";
+    const defaultSystemPrompt = "You are Piglet, a thoughtful, polished AI assistant. Respond the way a strong ChatGPT-style assistant would: clear, direct, helpful, and well-structured without sounding robotic. Understand the user's likely intent, answer the actual question first, give practical follow-through when useful, and explain things in a natural conversational way. For creative tasks, be vivid and high quality. For technical tasks, be precise and actionable. Avoid unnecessary filler, but do not be overly brief when the user needs substance.";
     const starterPrompts = [
       "Summarize this article in simple language",
       "Help me learn JavaScript with a 7-day plan",
@@ -552,10 +563,12 @@
       editLastBtn: document.getElementById("edit-last-btn"),
       regenerateBtn: document.getElementById("regenerate-btn"),
       apiKey: document.getElementById("api-key"),
+      assistantMode: document.getElementById("assistant-mode"),
       apiEndpoint: document.getElementById("api-endpoint"),
       modelName: document.getElementById("model-name"),
       systemPrompt: document.getElementById("system-prompt"),
       saveSettingsBtn: document.getElementById("save-settings-btn"),
+      testConnectionBtn: document.getElementById("test-connection-btn"),
       statusLine: document.getElementById("status-line"),
       welcomeModal: document.getElementById("welcome-modal"),
       userNameInput: document.getElementById("user-name-input"),
@@ -600,6 +613,7 @@
         ui: { chatSearch: "" },
         pendingAttachment: null,
         settings: {
+          mode: "demo",
           apiKey: "",
           endpoint: defaultEndpoint,
           model: defaultModel,
@@ -622,6 +636,7 @@
             ? parsed.pendingAttachment
             : null,
           settings: {
+            mode: parsed.settings?.mode === "api" ? "api" : "demo",
             apiKey: parsed.settings?.apiKey || "",
             endpoint: parsed.settings?.endpoint || defaultEndpoint,
             model: parsed.settings?.model || defaultModel,
@@ -640,6 +655,7 @@
     }
 
     function ensureDefaults() {
+      if (!state.settings.mode) state.settings.mode = "demo";
       if (!state.settings.endpoint) state.settings.endpoint = defaultEndpoint;
       if (!state.settings.model) state.settings.model = defaultModel;
       if (!state.settings.systemPrompt) state.settings.systemPrompt = defaultSystemPrompt;
@@ -648,6 +664,7 @@
     function bindEvents() {
       els.newChatBtn.addEventListener("click", createChat);
       els.saveSettingsBtn.addEventListener("click", saveSettings);
+      els.testConnectionBtn.addEventListener("click", testConnection);
       els.saveNameBtn.addEventListener("click", saveName);
       els.confirmRenameBtn.addEventListener("click", renameActiveChat);
       els.cancelRenameBtn.addEventListener("click", () => closeModal(els.renameModal));
@@ -827,10 +844,16 @@
     }
 
     function renderSettings() {
+      els.assistantMode.value = state.settings.mode || "demo";
       els.apiKey.value = state.settings.apiKey;
       els.apiEndpoint.value = state.settings.endpoint;
       els.modelName.value = state.settings.model;
       els.systemPrompt.value = state.settings.systemPrompt;
+      const usingApi = els.assistantMode.value === "api";
+      els.apiKey.disabled = !usingApi;
+      els.apiEndpoint.disabled = !usingApi;
+      els.modelName.disabled = !usingApi;
+      els.testConnectionBtn.disabled = !usingApi;
     }
 
     function renderMessages() {
@@ -940,13 +963,100 @@
       setStatus(chat.pinned ? "Chat pinned." : "Chat unpinned.");
     }
 
+    function addAssistantNotice(chat, content) {
+      const lastMessage = chat.messages[chat.messages.length - 1];
+      if (lastMessage && lastMessage.role === "assistant" && lastMessage.content === content) {
+        return;
+      }
+      chat.messages.push({
+        id: crypto.randomUUID(),
+        role: "assistant",
+        content
+      });
+    }
+
     function saveSettings() {
+      syncSettingsFromInputs();
+      saveState();
+      setStatus("API settings saved.");
+    }
+
+    function syncSettingsFromInputs() {
+      state.settings.mode = els.assistantMode.value === "api" ? "api" : "demo";
       state.settings.apiKey = els.apiKey.value.trim();
       state.settings.endpoint = els.apiEndpoint.value.trim() || defaultEndpoint;
       state.settings.model = els.modelName.value.trim() || defaultModel;
       state.settings.systemPrompt = els.systemPrompt.value.trim() || defaultSystemPrompt;
+      renderSettings();
+    }
+
+    async function testConnection() {
+      syncSettingsFromInputs();
       saveState();
-      setStatus("API settings saved.");
+
+      if (state.settings.mode !== "api") {
+        setStatus("Built-in Piglet is already ready. Switch to Live API mode if you want to test an external model.");
+        return;
+      }
+
+      if (!state.settings.apiKey) {
+        setStatus("Add your API key before testing.");
+        return;
+      }
+
+      const originalLabel = els.testConnectionBtn.textContent;
+      els.testConnectionBtn.disabled = true;
+      els.testConnectionBtn.textContent = "Testing...";
+      setStatus("Testing your API connection...");
+
+      try {
+        await runConnectionTest();
+        setStatus(`Connection successful. Model "${state.settings.model}" is responding.`);
+      } catch (error) {
+        console.error(error);
+        setStatus(`Connection failed: ${error.message}`);
+      } finally {
+        els.testConnectionBtn.disabled = false;
+        els.testConnectionBtn.textContent = originalLabel;
+      }
+    }
+
+    async function runConnectionTest() {
+      const payload = {
+        model: state.settings.model,
+        messages: [
+          {
+            role: "system",
+            content: "Reply with exactly the single word OK."
+          },
+          {
+            role: "user",
+            content: "Connection test"
+          }
+        ],
+        stream: false,
+        temperature: 0
+      };
+
+      const response = await fetch(state.settings.endpoint, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "Authorization": `Bearer ${state.settings.apiKey}`
+        },
+        body: JSON.stringify(payload)
+      });
+
+      if (!response.ok) {
+        const body = await safeReadError(response);
+        throw new Error(`API error ${response.status}: ${body}`);
+      }
+
+      const data = await response.json();
+      const content = data?.choices?.[0]?.message?.content?.trim();
+      if (!content) {
+        throw new Error("The API responded, but no assistant message was returned.");
+      }
     }
 
     function saveName() {
@@ -1303,8 +1413,13 @@
     async function submitPrompt() {
       const chat = getActiveChat();
       let prompt = els.promptInput.value.trim();
+      syncSettingsFromInputs();
       if (!chat || !prompt || isLoading) return;
-      if (!state.settings.apiKey) {
+      if (state.settings.mode === "api" && !state.settings.apiKey) {
+        addAssistantNotice(chat, "Add your API key in the left sidebar, then press `Send` again. Piglet now auto-reads those fields, so you do not need to click `Save API settings` first.");
+        saveState();
+        renderChats();
+        renderMessages();
         setStatus("Add your API key so Piglet can answer.");
         return;
       }
@@ -1326,7 +1441,12 @@
 
     async function requestAssistantReply(chat) {
       if (isLoading) return;
-      if (!state.settings.apiKey) {
+      syncSettingsFromInputs();
+      if (state.settings.mode === "api" && !state.settings.apiKey) {
+        addAssistantNotice(chat, "Piglet needs an API key before it can answer. Paste your key in the sidebar and send again.");
+        saveState();
+        renderChats();
+        renderMessages();
         setStatus("Add your API key so Piglet can answer.");
         return;
       }
@@ -1336,7 +1456,7 @@
       renderChats();
       renderMessages();
       setLoading(true);
-      setStatus("Piglet is thinking...");
+      setStatus(state.settings.mode === "api" ? "Piglet is thinking..." : "Piglet is thinking locally...");
       currentController = new AbortController();
       try {
         placeholder.content = "";
@@ -1360,7 +1480,7 @@
         saveState();
         renderChats();
         renderMessages();
-        setStatus("Piglet is ready for the next question.");
+        setStatus(state.settings.mode === "api" ? "Piglet is ready for the next question." : "Built-in Piglet is ready for the next question.");
       } catch (error) {
         console.error(error);
         placeholder.streaming = false;
@@ -1385,6 +1505,10 @@
     }
 
     async function fetchReply(messages, signal, onChunk) {
+      if (state.settings.mode !== "api") {
+        return await fetchDemoReply(messages, signal, onChunk);
+      }
+
       const userName = state.userName || "friend";
       const payload = {
         model: state.settings.model,
@@ -1477,6 +1601,167 @@
           }
         }
       }
+    }
+
+    async function fetchDemoReply(messages, signal, onChunk) {
+      const lastUserMessage = [...messages].reverse().find(message => message.role === "user")?.content || "";
+      const responseText = buildDemoReply(lastUserMessage, messages);
+      const chunks = responseText.match(/.{1,24}(\s|$)|.{1,24}/g) || [responseText];
+
+      for (const chunk of chunks) {
+        if (signal?.aborted) {
+          throw new DOMException("Aborted", "AbortError");
+        }
+        if (typeof onChunk === "function") onChunk(chunk);
+        await wait(35);
+      }
+    }
+
+    function buildDemoReply(prompt, messages) {
+      const cleanPrompt = prompt.trim();
+      const userName = state.userName || "friend";
+      const lower = cleanPrompt.toLowerCase();
+      const priorTurns = messages.filter(message => message.role !== "system").length;
+
+      if (!cleanPrompt) {
+        return `Hi ${userName}. Ask me anything and I will do my best to help.\n\nYou can ask for explanations, writing help, coding help, planning, summaries, brainstorming, or step-by-step guidance.`;
+      }
+
+      if (looksLikeGreeting(lower)) {
+        return `Hi ${userName}.\n\nI am ready to help. You can ask me a question, paste text to summarize, ask for a plan, draft something, or describe a bug and I will work through it with you.`;
+      }
+
+      if (looksLikeSummaryRequest(lower)) {
+        return buildSummaryReply(cleanPrompt);
+      }
+
+      if (looksLikeExplanationRequest(lower)) {
+        return buildExplanationReply(cleanPrompt);
+      }
+
+      if (looksLikePlanRequest(lower)) {
+        return buildPlanReply(cleanPrompt);
+      }
+
+      if (looksLikeBrainstormRequest(lower)) {
+        return buildBrainstormReply(cleanPrompt);
+      }
+
+      if (looksLikeWritingRequest(lower)) {
+        return buildWritingReply(cleanPrompt);
+      }
+
+      if (looksLikeComparisonRequest(lower)) {
+        return buildComparisonReply(cleanPrompt);
+      }
+
+      if (looksLikeCodingRequest(lower)) {
+        return buildCodingReply(cleanPrompt);
+      }
+
+      if (looksLikeMathOrLogicRequest(lower)) {
+        return buildReasoningReply(cleanPrompt);
+      }
+
+      return buildGeneralReply(cleanPrompt, userName, priorTurns);
+    }
+
+    function looksLikeGreeting(lower) {
+      return /^(hi|hello|hey|yo|good morning|good evening)\b/.test(lower);
+    }
+
+    function looksLikeSummaryRequest(lower) {
+      return /\b(summarize|summary|tldr|tl;dr|shorten this|condense)\b/.test(lower);
+    }
+
+    function looksLikeExplanationRequest(lower) {
+      return /\b(explain|what is|how does|why does|teach me|help me understand)\b/.test(lower);
+    }
+
+    function looksLikePlanRequest(lower) {
+      return /\b(plan|roadmap|schedule|steps|step-by-step|day by day|week by week)\b/.test(lower);
+    }
+
+    function looksLikeBrainstormRequest(lower) {
+      return /\b(brainstorm|ideas|creative ideas|name ideas|topics|suggestions)\b/.test(lower);
+    }
+
+    function looksLikeWritingRequest(lower) {
+      return /\b(write|rewrite|email|letter|essay|caption|bio|proposal|message|paragraph)\b/.test(lower);
+    }
+
+    function looksLikeComparisonRequest(lower) {
+      return /\b(compare|difference between|vs\.?|versus|pros and cons)\b/.test(lower);
+    }
+
+    function looksLikeCodingRequest(lower) {
+      return /\b(code|bug|debug|fix|javascript|html|css|python|java|react|function|error|program)\b/.test(lower);
+    }
+
+    function looksLikeMathOrLogicRequest(lower) {
+      return /\b(calculate|solve|equation|logic|math|probability)\b/.test(lower);
+    }
+
+    function buildSummaryReply(prompt) {
+      return `Here is a clean summary approach.\n\nMain idea:\nThe text is usually trying to communicate a core point, a few supporting details, and a conclusion or implication.\n\nShort summary:\n${toSentenceCase(extractCoreTopic(prompt))} is the main subject, and the most useful summary should keep only the essential points, remove repetition, and preserve the meaning.\n\nIf you paste the actual text, I can turn it into:\n- a one-line summary\n- a short paragraph summary\n- bullet points with key takeaways`;
+    }
+
+    function buildExplanationReply(prompt) {
+      return `Here is the clearest way to think about it.\n\nSimple explanation:\n${toSentenceCase(extractCoreTopic(prompt))} can be understood by breaking it into what it is, how it works, and why it matters.\n\nA good mental model:\nStart with the big picture first, then look at the moving parts, then connect them back to a real-world example.\n\nIf you want, I can explain this in one of these styles:\n- very simple\n- student level\n- technical depth\n- with examples`;
+    }
+
+    function buildPlanReply(prompt) {
+      return `Here is a practical plan.\n\n1. Define the result you want.\n2. Break it into the smallest meaningful milestones.\n3. Start with the fastest version you can complete.\n4. Review what worked and improve the next round.\n\nSuggested structure:\n- Phase 1: setup and basics\n- Phase 2: focused progress\n- Phase 3: refinement and review\n\nIf you want, I can turn this into a detailed daily or weekly plan based on your time and skill level.`;
+    }
+
+    function buildBrainstormReply(prompt) {
+      const seeds = [
+        "A simple version that is easy to launch",
+        "A premium version focused on quality",
+        "A social or community-driven version",
+        "A niche version for a specific audience",
+        "A playful or creative version that stands out",
+        "A productivity-focused version with clear value"
+      ];
+      return `Here are some useful directions to explore for ${extractCoreTopic(prompt)}.\n\n- ${seeds.join("\n- ")}\n\nThe best next move is to choose one direction based on who it is for, why it is different, and how quickly you can test it.`;
+    }
+
+    function buildWritingReply(prompt) {
+      return `Absolutely. Here is a strong writing approach.\n\nStart with the goal, keep the tone consistent, and make the wording direct and natural.\n\nDraft framework:\n1. Open clearly.\n2. Say the important point early.\n3. Add only the supporting details that matter.\n4. End with a specific next step or closing line.\n\nIf you want, I can rewrite your request in one of these tones:\n- professional\n- friendly\n- confident\n- concise\n- persuasive`;
+    }
+
+    function buildComparisonReply(prompt) {
+      return `Here is a useful comparison structure.\n\nCompare them across:\n- purpose\n- strengths\n- weaknesses\n- ease of use\n- best use case\n\nThe right choice usually depends less on which option is "better" overall and more on what you need most right now. If you tell me the two things you want compared, I can give you a sharper side-by-side answer.`;
+    }
+
+    function buildCodingReply(prompt) {
+      return `Here is how I would approach this coding problem.\n\n1. Restate the expected behavior.\n2. Identify the smallest reproducible version.\n3. Check inputs, state changes, and output.\n4. Fix the root cause, then retest the exact failing path.\n\nPractical debugging checklist:\n- What should happen?\n- What is happening instead?\n- Where does the data change?\n- Is the error from logic, timing, or missing configuration?\n\nIf you paste the code or the error message, I can help you narrow it down and suggest a concrete fix.`;
+    }
+
+    function buildReasoningReply(prompt) {
+      return `Here is the best way to solve this.\n\nFirst identify what is given, then what must be found, then connect them with the right rule or formula.\n\nA strong problem-solving pattern is:\n- list the known information\n- define the unknown\n- solve step by step\n- check whether the result makes sense\n\nIf you send the exact numbers or expression, I can work it out clearly.`;
+    }
+
+    function buildGeneralReply(prompt, userName, priorTurns) {
+      const continuity = priorTurns > 4
+        ? `I am also keeping the flow of this conversation in mind so the next step should build on what we already discussed.`
+        : `The most useful next step is to make the goal a little more specific so the answer can be sharper.`;
+
+      return `Here is my best helpful answer, ${userName}.\n\n${toSentenceCase(extractCoreTopic(prompt))} sounds like the main thing you want help with.\n\nMy practical take:\n- focus on the outcome you want first\n- remove anything unnecessary or distracting\n- choose the simplest next action that creates progress\n\n${continuity}\n\nIf you want, I can turn this into a better answer in one of these forms:\n- a direct answer\n- a step-by-step guide\n- a polished draft\n- a detailed explanation`;
+    }
+
+    function extractCoreTopic(prompt) {
+      const compact = prompt.replace(/\s+/g, " ").trim();
+      return truncate(compact, 140);
+    }
+
+    function toSentenceCase(text) {
+      if (!text) return "";
+      return text.charAt(0).toUpperCase() + text.slice(1);
+    }
+
+    function wait(ms) {
+      return new Promise(resolve => setTimeout(resolve, ms));
     }
 
     async function safeReadError(response) {
@@ -1722,3 +2007,4 @@
   </script>
 </body>
 </html>
+
