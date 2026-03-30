@@ -228,7 +228,7 @@
       border: 1px solid rgba(109, 88, 255, 0.12);
     }
     .main-panel {
-      display: grid; grid-template-rows: auto auto 1fr auto; min-height: 0; overflow: hidden; border-radius: calc(var(--radius-xl) + 2px);
+      display: grid; grid-template-rows: auto 1fr auto; min-height: 0; overflow: hidden; border-radius: calc(var(--radius-xl) + 2px);
       position: relative;
     }
     .main-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 14px; padding: 22px 24px 10px; }
@@ -457,10 +457,20 @@
             </select>
           </div>
 
+          <div>
+            <label class="field-label" for="response-length">Response length</label>
+            <select id="response-length" class="field">
+              <option value="short">Short</option>
+              <option value="balanced">Balanced</option>
+              <option value="detailed">Detailed</option>
+            </select>
+          </div>
+
           <div class="memory-card">
             <strong>Built-in memory</strong>
             <p id="memory-tone">Tone: Clear</p>
             <p id="memory-format">Format: Balanced paragraphs</p>
+            <p id="memory-length">Length: Balanced</p>
             <button id="reset-memory-btn" class="secondary-btn" type="button">Reset built-in memory</button>
           </div>
 
@@ -493,8 +503,6 @@
           <button id="clear-chat-btn" class="secondary-btn" type="button">Clear</button>
         </div>
       </header>
-
-      <section id="suggestions" class="suggestions"></section>
 
       <section id="messages" class="messages" aria-live="polite"></section>
 
@@ -594,7 +602,7 @@
     const STORAGE_KEY = "piglet-state-v2";
     const defaultEndpoint = "https://api.openai.com/v1/chat/completions";
     const defaultModel = "gpt-4o-mini";
-    const defaultSystemPrompt = "You are Piglet, a thoughtful, polished AI assistant. Respond the way a strong ChatGPT-style assistant would: clear, direct, helpful, and well-structured without sounding robotic. Understand the user's likely intent, answer the actual question first, give practical follow-through when useful, and explain things in a natural conversational way. For creative tasks, be vivid and high quality. For technical tasks, be precise and actionable. Avoid unnecessary filler, but do not be overly brief when the user needs substance.";
+    const defaultSystemPrompt = "You are Piglet, a capable conversational AI assistant. Respond in a natural, polished, high-utility style that feels close to a modern chat assistant: lead with the answer, stay focused on the user's real intent, and organize the response when it improves clarity. Be warm but not gushy, confident but not overstated, and practical by default. Give enough depth to feel genuinely useful, especially when the user asks broad or open-ended questions. For technical questions, be precise and actionable. For creative or writing tasks, produce strong, ready-to-use output rather than vague advice. Avoid filler, repetition, and meta commentary.";
     const starterPrompts = [
       "Summarize this article in simple language",
       "Help me learn JavaScript with a 7-day plan",
@@ -622,7 +630,6 @@
       chatList: document.getElementById("chat-list"),
       chatSearch: document.getElementById("chat-search"),
       messages: document.getElementById("messages"),
-      suggestions: document.getElementById("suggestions"),
       chatHeading: document.getElementById("chat-heading"),
       chatSubheading: document.getElementById("chat-subheading"),
       compareBranchBtn: document.getElementById("compare-branch-btn"),
@@ -650,8 +657,10 @@
       systemPrompt: document.getElementById("system-prompt"),
       demoTone: document.getElementById("demo-tone"),
       demoFormat: document.getElementById("demo-format"),
+      responseLength: document.getElementById("response-length"),
       memoryTone: document.getElementById("memory-tone"),
       memoryFormat: document.getElementById("memory-format"),
+      memoryLength: document.getElementById("memory-length"),
       promptLibrary: document.getElementById("prompt-library"),
       resetMemoryBtn: document.getElementById("reset-memory-btn"),
       saveSettingsBtn: document.getElementById("save-settings-btn"),
@@ -684,7 +693,6 @@
       bindEvents();
       renderSettings();
       ensureChat();
-      renderSuggestions();
       renderPromptLibrary();
       renderChats();
       renderMessages();
@@ -711,7 +719,8 @@
           systemPrompt: defaultSystemPrompt,
           demoProfile: {
             tone: "clear",
-            format: "balanced"
+            format: "balanced",
+            length: "balanced"
           }
         },
         chats: []
@@ -738,7 +747,8 @@
             systemPrompt: parsed.settings?.systemPrompt || defaultSystemPrompt,
             demoProfile: {
               tone: typeof parsed.settings?.demoProfile?.tone === "string" ? parsed.settings.demoProfile.tone : "clear",
-              format: typeof parsed.settings?.demoProfile?.format === "string" ? parsed.settings.demoProfile.format : "balanced"
+              format: typeof parsed.settings?.demoProfile?.format === "string" ? parsed.settings.demoProfile.format : "balanced",
+              length: typeof parsed.settings?.demoProfile?.length === "string" ? parsed.settings.demoProfile.length : "balanced"
             }
           },
           chats: Array.isArray(parsed.chats) ? parsed.chats : []
@@ -759,8 +769,9 @@
       if (!state.settings.model) state.settings.model = defaultModel;
       if (!state.settings.systemPrompt) state.settings.systemPrompt = defaultSystemPrompt;
       if (!state.settings.demoProfile) {
-        state.settings.demoProfile = { tone: "clear", format: "balanced" };
+        state.settings.demoProfile = { tone: "clear", format: "balanced", length: "balanced" };
       }
+      if (!state.settings.demoProfile.length) state.settings.demoProfile.length = "balanced";
     }
 
     function bindEvents() {
@@ -932,22 +943,6 @@
       });
     }
 
-    function renderSuggestions() {
-      els.suggestions.innerHTML = "";
-      starterPrompts.forEach(prompt => {
-        const button = document.createElement("button");
-        button.type = "button";
-        button.className = "suggestion-chip";
-        button.textContent = prompt;
-        button.addEventListener("click", () => {
-          els.promptInput.value = prompt;
-          autoResizeTextarea(els.promptInput);
-          els.promptInput.focus();
-        });
-        els.suggestions.appendChild(button);
-      });
-    }
-
     function renderPromptLibrary() {
       els.promptLibrary.innerHTML = "";
       promptLibrary.forEach(prompt => {
@@ -973,6 +968,7 @@
       els.systemPrompt.value = state.settings.systemPrompt;
       els.demoTone.value = state.settings.demoProfile?.tone || "clear";
       els.demoFormat.value = state.settings.demoProfile?.format || "balanced";
+      els.responseLength.value = state.settings.demoProfile?.length || "balanced";
       const usingApi = els.assistantMode.value === "api";
       els.apiKey.disabled = !usingApi;
       els.apiEndpoint.disabled = !usingApi;
@@ -980,9 +976,11 @@
       els.testConnectionBtn.disabled = !usingApi;
       els.demoTone.disabled = usingApi;
       els.demoFormat.disabled = usingApi;
+      els.responseLength.disabled = usingApi;
       els.resetMemoryBtn.disabled = usingApi;
       els.memoryTone.textContent = `Tone: ${labelizeDemoTone(state.settings.demoProfile?.tone || "clear")}`;
       els.memoryFormat.textContent = `Format: ${labelizeDemoFormat(state.settings.demoProfile?.format || "balanced")}`;
+      els.memoryLength.textContent = `Length: ${labelizeDemoLength(state.settings.demoProfile?.length || "balanced")}`;
     }
 
     function renderMessages() {
@@ -1118,11 +1116,12 @@
       state.settings.systemPrompt = els.systemPrompt.value.trim() || defaultSystemPrompt;
       state.settings.demoProfile.tone = els.demoTone.value || "clear";
       state.settings.demoProfile.format = els.demoFormat.value || "balanced";
+      state.settings.demoProfile.length = els.responseLength.value || "balanced";
       renderSettings();
     }
 
     function resetDemoMemory() {
-      state.settings.demoProfile = { tone: "clear", format: "balanced" };
+      state.settings.demoProfile = { tone: "clear", format: "balanced", length: "balanced" };
       saveState();
       renderSettings();
       setStatus("Built-in Piglet memory reset.");
@@ -1137,6 +1136,12 @@
 
     function labelizeDemoFormat(value) {
       return value === "bullets" ? "Bullet points" : "Balanced paragraphs";
+    }
+
+    function labelizeDemoLength(value) {
+      if (value === "short") return "Short";
+      if (value === "detailed") return "Detailed";
+      return "Balanced";
     }
 
     async function testConnection() {
@@ -1673,7 +1678,7 @@
         messages: [
           {
             role: "system",
-            content: `${state.settings.systemPrompt}\n\nThe user's name is ${userName}.`
+            content: `${state.settings.systemPrompt}\n\nThe user's name is ${userName}.\nPreferred response length: ${labelizeDemoLength(state.settings.demoProfile?.length || "balanced")}.`
           },
           ...messages.map(message => ({ role: message.role, content: message.content }))
         ]
@@ -1778,15 +1783,15 @@
       const userName = state.userName || "friend";
       const lower = cleanPrompt.toLowerCase();
       const priorTurns = messages.filter(message => message.role !== "system").length;
-      const profile = state.settings.demoProfile || { tone: "clear", format: "balanced" };
+      const profile = state.settings.demoProfile || { tone: "clear", format: "balanced", length: "balanced" };
       const previousUserMessage = findPreviousUserMessage(messages, cleanPrompt);
 
       if (!cleanPrompt) {
-        return `Hi ${userName}. Ask me anything and I will do my best to help.\n\nYou can ask for explanations, writing help, coding help, planning, summaries, brainstorming, or step-by-step guidance.`;
+        return `Hi ${userName}. I’m ready.\n\nYou can ask a question, paste text to summarize, share code to debug, ask for a plan, or have me write something for you.`;
       }
 
       if (looksLikeGreeting(lower)) {
-        return `Hi ${userName}.\n\nI am ready to help. You can ask me a question, paste text to summarize, ask for a plan, draft something, or describe a bug and I will work through it with you.`;
+        return `Hi ${userName}. What would you like help with?\n\nYou can ask a direct question, paste text, share code, or tell me the result you want and I’ll help you get there.`;
       }
 
       if (looksLikeSummaryRequest(lower)) {
@@ -1871,7 +1876,9 @@
     function buildSummaryReply(prompt, profile) {
       const sourceText = extractQuotedBody(prompt);
       const sentences = splitIntoSentences(sourceText);
-      const opening = profile.format === "bullets" ? "Key takeaways:" : "Short summary:";
+      const opening = profile.format === "bullets" ? "Key takeaways:" : "Detailed summary:";
+      const extraDetail = profile.length === "detailed";
+      const shortMode = profile.length === "short";
 
       if (looksLikeCsvText(sourceText)) {
         return summarizeCsvText(sourceText, profile);
@@ -1880,23 +1887,40 @@
       if (sourceText.length > 700) {
         const chunks = chunkText(sourceText, 420);
         const summaries = chunks.map((chunk, index) => summarizeChunk(chunk, index + 1));
-        return `${opening}\n${profile.format === "bullets" ? summaries.map(summary => `- ${summary}`).join("\n") : summaries.join(" ")}\n\nMain point:\n${extractMainIdea(sourceText)}\n\nIf you want, I can also turn this into study notes, a shorter summary, or simpler language.`;
+        const detailBlock = shortMode ? "" : `\n\nWhat matters most here is that the text seems to revolve around a central idea supported by examples, details, or explanation. A good summary should preserve that core meaning while removing repetition and minor side points.${extraDetail ? " In longer summaries, it also helps to show how each section supports the overall argument so the reader can follow the logic more easily." : ""}`;
+        return `${opening}\n${profile.format === "bullets" ? summaries.map(summary => `- ${summary}`).join("\n") : summaries.join(" ")}\n\nMain point:\n${extractMainIdea(sourceText)}${detailBlock}\n\nIf you want, I can also turn this into study notes, a shorter version, simpler language, or a bullet-point breakdown.`;
       }
 
       if (sourceText.length > 220) {
-        const keySentences = sentences.slice(0, Math.min(4, sentences.length));
-        return `${opening}\n${profile.format === "bullets" ? keySentences.map(sentence => `- ${sentence}`).join("\n") : keySentences.join(" ")}\n\nMain point:\n${extractMainIdea(sourceText)}\n\nIf you want, I can also turn it into a one-line summary, study notes, or simpler language.`;
+        const keySentences = sentences.slice(0, shortMode ? 2 : Math.min(extraDetail ? 5 : 4, sentences.length));
+        const detailBlock = shortMode ? "" : `\n\nIn plain terms, the text is trying to communicate one main idea and then reinforce it with supporting detail. The clearest summary keeps that structure intact without dragging along every sentence.${extraDetail ? " A more detailed summary also helps distinguish the core message from supporting context, examples, and implications." : ""}`;
+        return `${opening}\n${profile.format === "bullets" ? keySentences.map(sentence => `- ${sentence}`).join("\n") : keySentences.join(" ")}\n\nMain point:\n${extractMainIdea(sourceText)}${detailBlock}\n\nIf you want, I can also turn it into a one-line summary, study notes, or simpler language.`;
       }
 
-      return `Here is a clean summary approach.\n\nMain idea:\nThe text is usually trying to communicate a core point, a few supporting details, and a conclusion or implication.\n\nShort summary:\n${toSentenceCase(extractCoreTopic(prompt))} is the main subject, and the most useful summary should keep only the essential points, remove repetition, and preserve the meaning.\n\nIf you paste the actual text, I can turn it into:\n- a one-line summary\n- a short paragraph summary\n- bullet points with key takeaways`;
+      return `Here is a clean summary approach.\n\nMain idea:\nThe text is usually trying to communicate a core point, a few supporting details, and a conclusion or implication.\n\nSummary:\n${toSentenceCase(extractCoreTopic(prompt))} is the main subject, and the most useful summary should keep only the essential points, remove repetition, and preserve the meaning.${shortMode ? "" : " A stronger summary also makes the structure clearer, so the reader can quickly see what matters and why."}\n\nIf you paste the actual text, I can turn it into:\n- a one-line summary\n- a fuller paragraph summary\n- bullet points with key takeaways`;
     }
 
     function buildExplanationReply(prompt) {
-      return `Here is the clearest way to think about it.\n\nSimple explanation:\n${toSentenceCase(extractCoreTopic(prompt))} can be understood by breaking it into what it is, how it works, and why it matters.\n\nA good mental model:\nStart with the big picture first, then look at the moving parts, then connect them back to a real-world example.\n\nIf you want, I can explain this in one of these styles:\n- very simple\n- student level\n- technical depth\n- with examples`;
+      const topic = toSentenceCase(extractCoreTopic(prompt));
+      const length = state.settings.demoProfile?.length || "balanced";
+      const detailBlock = length === "detailed"
+        ? `\n\nAnother useful way to think about it is to ask what problem it solves, what inputs it depends on, and what result it produces. That usually turns an abstract topic into something much easier to reason about.`
+        : "";
+      const close = length === "short"
+        ? `\n\nIf you want, I can explain it more simply or with an example.`
+        : `\n\nIf you want, I can explain it in simpler language, go deeper technically, or give a real-world example.`;
+      return `${topic} is easiest to understand if you break it into three parts: what it is, how it works, and why it matters.\n\nThe big idea comes first. Once that is clear, the details become much easier to place. After that, it helps to connect the concept to a concrete example, because examples usually make the underlying logic feel more intuitive.\n\nA useful mental model is to think of it as a system with a purpose, a process, and an effect. The purpose tells you why it exists, the process explains how it functions, and the effect shows what changes because of it.${detailBlock}${close}`;
     }
 
     function buildPlanReply(prompt) {
-      return `Here is a practical plan.\n\n1. Define the result you want.\n2. Break it into the smallest meaningful milestones.\n3. Start with the fastest version you can complete.\n4. Review what worked and improve the next round.\n\nSuggested structure:\n- Phase 1: setup and basics\n- Phase 2: focused progress\n- Phase 3: refinement and review\n\nIf you want, I can turn this into a detailed daily or weekly plan based on your time and skill level.`;
+      const length = state.settings.demoProfile?.length || "balanced";
+      const extra = length === "detailed"
+        ? `\n\nA useful rule is to make each step small enough that you can actually finish it without needing a surge of motivation. That keeps momentum high and makes the plan easier to stick to.`
+        : "";
+      const close = length === "short"
+        ? `\n\nIf you want, I can turn this into a concrete checklist.`
+        : `\n\nIf you want, I can turn this into a day-by-day or week-by-week plan.`;
+      return `Here is a practical way to approach it.\n\n1. Define the outcome clearly.\n2. Break it into the smallest useful milestones.\n3. Start with the quickest version you can actually finish.\n4. Review what worked, then improve the next round.\n\nA simple structure is setup first, focused execution second, and refinement at the end. That works well because it prevents overplanning while still giving you enough structure to stay on track.\n\nThe main thing is to avoid making the first version too ambitious. A smaller finished version is usually more valuable than a bigger plan that never gets completed.${extra}${close}`;
     }
 
     function buildBrainstormReply(prompt) {
@@ -1908,16 +1932,19 @@
         "A playful or creative version that stands out",
         "A productivity-focused version with clear value"
       ];
-      return `Here are some useful directions to explore for ${extractCoreTopic(prompt)}.\n\n- ${seeds.join("\n- ")}\n\nThe best next move is to choose one direction based on who it is for, why it is different, and how quickly you can test it.`;
+      return `Here are some strong directions for ${extractCoreTopic(prompt)}.\n\n- ${seeds.join("\n- ")}\n\nThe best option usually depends on who it is for, what makes it distinct, and how fast you can test it in the real world. In practice, the strongest ideas are usually the ones that are easy to explain, easy to try, and clearly useful to a specific audience.\n\nIf you want, I can narrow these into the best 3 and explain why those stand out.`;
     }
 
     function buildWritingReply(prompt, profile) {
       const tone = profile.tone === "formal" ? "professional" : profile.tone === "concise" ? "concise" : "natural";
-      return `Absolutely. Here is a stronger writing approach.\n\nRecommended tone:\n${tone}\n\nDraft framework:\n1. Open clearly.\n2. Say the important point early.\n3. Add only the supporting details that matter.\n4. End with a specific next step or closing line.\n\nStarter draft:\n${buildDraftTemplate(prompt, tone)}\n\nIf you want, I can rewrite it again in a more professional, friendly, stronger, shorter, or more persuasive style.`;
+      const detail = profile.length === "detailed"
+        ? `\n\nThis version aims to be clearer, more polished, and easier to use right away. The goal is not just to sound better, but to make the message feel more intentional and easier for the reader to respond to.`
+        : "";
+      return `Here is a stronger version in a ${tone} tone.\n\n${buildDraftTemplate(prompt, tone)}${detail}\n\nIf you want, I can make it shorter, more professional, more persuasive, or more natural.`;
     }
 
     function buildComparisonReply(prompt) {
-      return `Here is a useful comparison structure.\n\nCompare them across:\n- purpose\n- strengths\n- weaknesses\n- ease of use\n- best use case\n\nThe right choice usually depends less on which option is "better" overall and more on what you need most right now. If you tell me the two things you want compared, I can give you a sharper side-by-side answer.`;
+      return `The best comparison is to look at purpose, strengths, weaknesses, ease of use, and best use case.\n\nIn most cases, the right choice is not the one that is best overall. It is the one that fits your goal, constraints, budget, and level of effort. Two options can both be good, but one may fit your situation much better.\n\nA strong comparison usually asks: which option is simpler, which one is more powerful, which one is easier to maintain, and which tradeoff matters most right now.\n\nIf you tell me the exact options, I can give you a sharper side-by-side recommendation.`;
     }
 
     function buildCodingReply(prompt, profile) {
@@ -1929,14 +1956,14 @@
         const frontendBlock = frontendHints
           ? `\n\nFrontend-specific checks:\n${frontendHints}`
           : "";
-        return `Here is a local code-focused review.\n\nWhat I notice:\n${analyzeCodeBlock(codeBlock, responseStyle)}${frontendBlock}\n\nNext best move:\n- confirm the expected output\n- test the smallest failing case\n- isolate whether the issue is syntax, state, or data flow\n\nIf you want, paste the error message too and I can narrow the diagnosis further.`;
+        return `Here is a local code-focused review.\n\nWhat I notice:\n${analyzeCodeBlock(codeBlock, responseStyle)}${frontendBlock}\n\nWhat this usually means:\nThe issue is often not just one broken line. It is usually a mismatch between expected behavior and actual behavior at a specific point in the flow, such as input handling, DOM timing, data shape, or event wiring.\n\nNext best move:\n- confirm the expected output\n- test the smallest failing case\n- isolate whether the issue is syntax, state, or data flow\n- verify the exact point where the result starts to differ from expectations\n\nIf you want, paste the error message too and I can narrow the diagnosis further.`;
       }
 
-      return `Here is how I would approach this coding problem.\n\n1. Restate the expected behavior.\n2. Identify the smallest reproducible version.\n3. Check inputs, state changes, and output.\n4. Fix the root cause, then retest the exact failing path.\n\nPractical debugging checklist:\n- What should happen?\n- What is happening instead?\n- Where does the data change?\n- Is the error from logic, timing, or missing configuration?\n\nIf you paste the code or the error message, I can help you narrow it down and suggest a concrete fix.`;
+      return `Here is how I would approach this coding problem.\n\n1. Restate the expected behavior.\n2. Identify the smallest reproducible version.\n3. Check inputs, state changes, and output.\n4. Fix the root cause, then retest the exact failing path.\n\nPractical debugging checklist:\n- What should happen?\n- What is happening instead?\n- Where does the data change?\n- Is the error from logic, timing, or missing configuration?\n- What changed right before the bug started?\n\nIn debugging, the fastest progress usually comes from shrinking the problem until the failure becomes obvious. Once the failing path is small enough, the real cause tends to stand out.\n\nIf you paste the code or the error message, I can help you narrow it down and suggest a concrete fix.`;
     }
 
     function buildReasoningReply(prompt) {
-      return `Here is the best way to solve this.\n\nFirst identify what is given, then what must be found, then connect them with the right rule or formula.\n\nA strong problem-solving pattern is:\n- list the known information\n- define the unknown\n- solve step by step\n- check whether the result makes sense\n\nIf you send the exact numbers or expression, I can work it out clearly.`;
+      return `The cleanest way to solve this is to separate what is given, what needs to be found, and the rule that connects them.\n\nA good pattern is to list the known information, define the unknown, solve step by step, and then check whether the result makes sense. That last step matters because a mathematically valid answer can still be wrong if it does not fit the situation described.\n\nIf you send the exact numbers or expression, I can work it out clearly and show each step.`;
     }
 
     function buildFollowUpReply(prompt, previousUserMessage, profile) {
@@ -1944,18 +1971,23 @@
         ? `I am treating this as a follow-up to:\n- ${truncate(previousUserMessage, 120)}`
         : `I am treating this as a follow-up to: ${truncate(previousUserMessage, 120)}`;
 
-      return `${style}\n\nHere is the best next move:\n${profile.format === "bullets" ? "- refine the previous answer in the direction you just asked\n- keep the same core goal\n- add only the new detail or change you want" : "Refine the previous answer in the direction you just asked, keep the same core goal, and add only the new detail or change you want."}\n\nIf you want, send the exact version you want next, such as "make it shorter," "make it more professional," or "add examples."`;
+      return `${style}\n\n${profile.format === "bullets" ? "- I will keep the same core goal\n- I will change only the part you just asked about\n- I can make it shorter, clearer, more detailed, or differently toned\n- I can also expand examples or improve the structure" : "I will keep the same core goal and only adjust the part you just asked about. I can make it shorter, clearer, more detailed, differently toned, or more fully explained."}`;
     }
 
     function buildGeneralReply(prompt, userName, priorTurns, profile) {
       const continuity = priorTurns > 4
-        ? `I am also keeping the flow of this conversation in mind so the next step should build on what we already discussed.`
-        : `The most useful next step is to make the goal a little more specific so the answer can be sharper.`;
+        ? `I am also keeping the earlier parts of this conversation in mind, so the next step should build on what we already discussed.`
+        : `The fastest way to get a sharper answer is to make the goal a little more specific.`;
       const formatBlock = profile.format === "bullets"
-        ? `My practical take:\n- focus on the outcome you want first\n- remove anything unnecessary or distracting\n- choose the simplest next action that creates progress`
-        : `My practical take:\nFocus on the outcome you want first, remove anything unnecessary or distracting, and choose the simplest next action that creates progress.`;
+        ? `My take:\n- focus on the outcome first\n- remove anything unnecessary\n- choose the simplest next action that creates progress`
+        : `My take: focus on the outcome first, remove anything unnecessary, and choose the simplest next action that creates progress.`;
 
-      return `Here is my best helpful answer, ${userName}.\n\n${toSentenceCase(extractCoreTopic(prompt))} sounds like the main thing you want help with.\n\n${formatBlock}\n\n${continuity}\n\nIf you want, I can turn this into a better answer in one of these forms:\n- a direct answer\n- a step-by-step guide\n- a polished draft\n- a detailed explanation`;
+      const detail = profile.length === "detailed"
+        ? `\n\nA strong next step is usually to make the question a little narrower or add the missing context, because that lets the answer move from generic advice to something much more useful and specific.`
+        : profile.length === "short"
+          ? ""
+          : `\n\nAdding one or two missing details usually makes the answer much more useful.`;
+      return `${toSentenceCase(extractCoreTopic(prompt))} seems to be the main thing you want help with, ${userName}.\n\n${formatBlock}\n\n${continuity}${detail}\n\nIf you want, I can turn this into a direct answer, a step-by-step guide, a polished draft, or a more detailed explanation.`;
     }
 
     function updateDemoProfileFromPrompt(prompt) {
@@ -1972,6 +2004,14 @@
         state.settings.demoProfile.format = "bullets";
       } else if (/\b(paragraph|paragraphs)\b/.test(lower)) {
         state.settings.demoProfile.format = "balanced";
+      }
+
+      if (/\b(detailed|detail|in depth|deep dive|thorough)\b/.test(lower)) {
+        state.settings.demoProfile.length = "detailed";
+      } else if (/\b(short|brief|quick answer|concise)\b/.test(lower)) {
+        state.settings.demoProfile.length = "short";
+      } else if (/\b(balanced length|normal length)\b/.test(lower)) {
+        state.settings.demoProfile.length = "balanced";
       }
     }
 
